@@ -72,6 +72,12 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
   const pAno = projecaoAnos.find(p => p.ano === anoAnalise)
   const nomeAno = ehPleno ? 'pós-reforma' : `em ${anoAnalise}`
   // CBS + IBS que o cliente B2B credita no Simples puro: o embutido no DAS no ano analisado (no ano pleno, a partilha de hoje)
+  // Parte da CBS no IVA em vigor NO ANO (em 2027 é 100%: o IBS só entra em 2029) — a CBS líquida e o crédito dela já
+  // vêm do IVA do ano, então só se aplica essa fatia, e não a razão entre as alíquotas de referência
+  const parteCBSAno = aliquotaCBSAno + aliquotaIBSAno > 0 ? aliquotaCBSAno / (aliquotaCBSAno + aliquotaIBSAno) : 0
+  // Simples com o cenário híbrido calculado: o detalhamento mostra o híbrido (o mesmo total do card do Cenário 2)
+  const ehSimplesHibrido = regime === 'simples_nacional' && cenarioHibridoVerdadeiro != null
+  const embutidoNoDASHoje = ((cbsSimplesEfetivo ?? 0) + (ibsSimplesEfetivo ?? 0)) * receitaConsumoSimplesMensal   // CBS+IBS (PIS/COFINS+ICMS/ISS) já dentro do DAS de hoje
   const aliqEmbutidaDAS = analiseSimplesHibrido?.aliquotaEmbutidaNoDAS ?? ((cbsSimplesEfetivo ?? 0) + (ibsSimplesEfetivo ?? 0))
 
   const ehLPouLR = regime === 'lucro_presumido' || regime === 'lucro_real'
@@ -266,7 +272,9 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
               {' '}· <span className="text-danger">+{fmt.moeda(cenarioHibridoVerdadeiro.custoAdicionalVsSimples)}/mês</span>
             </span>
             <div className="mt-2 text-xs rounded-md px-3 py-2 leading-relaxed border bg-warning-soft border-warning-border text-ink-secondary">
-              {ehPleno
+              {!vendeB2B
+                ? <>DAS reduzido + IVA {ehPleno ? 'pleno' : `de ${anoAnalise}`}. Vendendo só para pessoa física, ninguém aproveita o crédito: o híbrido só aumenta o custo.</>
+                : ehPleno
                 ? <>DAS reduzido + IVA pleno. Custo maior, mas clientes B2B creditam os <strong>{fmt.pct(aliquotaIVABruta)}</strong> cheios.</>
                 : <>DAS reduzido + IVA de {anoAnalise}. Clientes B2B creditam <strong>{fmt.pct(aliquotaIVABruta)}</strong> (a alíquota em vigor no ano; chega a {fmt.pct(aliquotaIVABruta * (aliquotaReferencia / Math.max(1e-9, aliquotaCBSAno + aliquotaIBSAno)))} em 2033).</>}
             </div>
@@ -383,7 +391,7 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
                 <th className="text-left pb-3 text-ink-muted font-medium text-xs uppercase tracking-wide">Item</th>
                 <th className="text-right pb-3 text-ink-muted font-medium text-xs uppercase tracking-wide">Regime Atual</th>
                 <th className="text-right pb-3 text-ink-muted font-medium text-xs uppercase tracking-wide">
-                  {regime === 'simples_nacional' ? 'IVA Dual (LP referência)' : 'IVA Dual'}
+                  {ehSimplesHibrido ? `Híbrido${ehPleno ? '' : ` ${anoAnalise}`}` : regime === 'simples_nacional' ? 'IVA Dual (LP referência)' : 'IVA Dual'}
                 </th>
                 <th className="text-right pb-3 text-ink-muted font-medium text-xs uppercase tracking-wide">Diferença</th>
               </tr>
@@ -402,6 +410,20 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
                   : ehPFouRural
                   ? Math.max(0, impostoAtualMensal - cargaPermanenteMensal)  // ISS/ICMS de hoje
                   : impostoAtualMensal
+                if (ehSimplesHibrido && cenarioHibridoVerdadeiro) {
+                  const hib = cenarioHibridoVerdadeiro
+                  return (
+                    <>
+                      <TabelaRow label="Faturamento Mensal" atual={faturamentoMensal} nova={faturamentoMensal} neutro />
+                      <TabelaRow label="Insumos / Compras" atual={insumosMensais} nova={insumosMensais} neutro />
+                      <TabelaRow label="IBS + CBS (bruto)" atual={embutidoNoDASHoje} nova={impostoIVABrutoMensal} />
+                      <TabelaRow label="Créditos de IVA nos Insumos" atual={0} nova={-creditoInsumosMensal} credito />
+                      <TabelaRow label="IBS + CBS (líquido)" atual={embutidoNoDASHoje} nova={impostoIVALiquidoMensal} />
+                      <TabelaRow label="Demais tributos do DAS (IRPJ + CSLL + CPP)" atual={Math.max(0, impostoAtualMensal - embutidoNoDASHoje)} nova={hib.totalMensal - impostoIVALiquidoMensal} />
+                      <TabelaRow label="Carga Total" atual={impostoAtualMensal} nova={hib.totalMensal} destaque />
+                    </>
+                  )
+                }
                 return (
                   <>
                     <TabelaRow label="Faturamento Mensal" atual={faturamentoMensal} nova={faturamentoMensal} neutro />
@@ -448,7 +470,9 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
               <TabelaRow
                 label="Alíquota Efetiva"
                 atual={aliquotaAtual}
-                nova={regime === 'simples_nacional' && irpjCsllLPMensal > 0
+                nova={ehSimplesHibrido && cenarioHibridoVerdadeiro
+                  ? cenarioHibridoVerdadeiro.aliquotaEfetiva
+                  : regime === 'simples_nacional' && irpjCsllLPMensal > 0
                   ? (impostoIVALiquidoMensal + irpjCsllLPMensal) / faturamentoMensal
                   : (ehLPouLR || ehPFouRural)
                   ? (faturamentoMensal > 0 ? cargaTotalReformaMensal / faturamentoMensal : 0)
@@ -458,7 +482,15 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
             </tbody>
           </table>
         </div>
-        {regime === 'simples_nacional' && irpjCsllLPMensal > 0 && (
+        {ehSimplesHibrido && (
+          <p className="text-xs text-ink-muted mt-3 leading-relaxed">
+            <strong>Nota:</strong> No Simples puro, CBS e IBS já estão dentro do DAS (coluna "Regime Atual": a parcela embutida e o restante, IRPJ, CSLL e CPP).
+            No híbrido eles saem do DAS e são apurados por fora, com crédito sobre as compras; o DAS que sobra é só IRPJ, CSLL e CPP
+            {!ehPleno && ' (e, até 2032, o ICMS/ISS que ainda está dentro dele)'}. O total desta coluna é o do Cenário 2.
+            Para comparar com o regime pleno (Lucro Presumido ou Real), use o comparador de regimes.
+          </p>
+        )}
+        {regime === 'simples_nacional' && !ehSimplesHibrido && irpjCsllLPMensal > 0 && (
           <p className="text-xs text-ink-muted mt-3 leading-relaxed">
             <strong>Nota:</strong> O Simples Nacional unifica todos os tributos (IRPJ, CSLL, PIS/COFINS, ICMS, ISS, CPP) em um único DAS.
             A coluna "IVA Dual" mostra IBS+CBS (tributos sobre consumo) + IRPJ+CSLL calculados pelo Lucro Presumido,
@@ -476,10 +508,13 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
           pisCofinsAtualMensal={pisCofinsNoDAsMensal}
           cbsIVADualMensal={cbsIVADualMensal}
           aliquotaPisCofins={cbsSimplesEfetivo}
-          aliquotaCbsIVA={aliquotaIVAEfetiva * (aliquotaCBSReferencia / aliquotaReferencia)}
-          creditoInsumosCBSMensal={creditoInsumosMensal * (aliquotaCBSReferencia / aliquotaReferencia)}
+          aliquotaCbsIVA={aliquotaIVAEfetiva * parteCBSAno}
+          creditoInsumosCBSMensal={creditoInsumosMensal * parteCBSAno}
           aliquotaReferencia={aliquotaReferencia}
           aliquotaCBSReferencia={aliquotaCBSReferencia}
+          anoAnalise={anoAnalise}
+          aliquotaCBSAno={aliquotaCBSAno}
+          aliquotaIBSAno={aliquotaIBSAno}
           faturamentoMensal={faturamentoMensal}
           anexo={anexoSimples}
         />
@@ -544,8 +579,10 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
               </table>
 
               <div className="rounded-lg bg-warning-soft border border-warning-border px-3 py-2 text-xs text-ink-secondary leading-relaxed">
-                Seus clientes B2B já creditam, mas só <strong>{fmt.pct(aliqEmbutidaDAS)}</strong> (CBS + IBS embutidos no DAS, pela alíquota da tabela do Simples),
-                não os {fmt.pct(aliquotaIVABruta)} cheios do IVA. Isso pode reduzir sua competitividade em cadeias B2B.
+                {vendeB2B
+                  ? <>Seus clientes B2B já creditam, mas só <strong>{fmt.pct(aliqEmbutidaDAS)}</strong> (CBS + IBS embutidos no DAS, pela alíquota da tabela do Simples),
+                    não os {fmt.pct(aliquotaIVABruta)} cheios do IVA. Isso pode reduzir sua competitividade em cadeias B2B.</>
+                  : <>Você vende para pessoa física (B2C): o consumidor final não toma crédito, então a parcela embutida no DAS ({fmt.pct(aliqEmbutidaDAS)}) não muda a competitividade do seu preço.</>}
               </div>
             </div>
 
@@ -597,7 +634,9 @@ export default function ResultadosDashboard({ resultados, onVoltar, onMudarAno }
                   {cenarioHibridoVerdadeiro.custoAdicionalVsSimples > 0 ? '+' : ''}
                   {fmt.moeda(cenarioHibridoVerdadeiro.custoAdicionalVsSimples)}/mês
                 </strong>
-                {' '}— mas seus clientes B2B creditam os <strong>{fmt.pct(aliquotaIVABruta)}</strong> cheios do IVA.
+                {vendeB2B
+                  ? <>{' '}— mas seus clientes B2B creditam os <strong>{fmt.pct(aliquotaIVABruta)}</strong>{ehPleno ? ' cheios' : ` em vigor em ${anoAnalise}`} do IVA.</>
+                  : <>{' '}— e, vendendo para pessoa física, sem nenhum crédito a oferecer.</>}
               </div>
             </div>
 
@@ -2268,6 +2307,9 @@ interface CardPisCofinsVsCBSProps {
   anexo?: import('../types').AnexoSimples
   aliquotaReferencia: number
   aliquotaCBSReferencia: number
+  anoAnalise: number
+  aliquotaCBSAno: number
+  aliquotaIBSAno: number
 }
 
 function CardPisCofinsVsCBS({
@@ -2280,7 +2322,12 @@ function CardPisCofinsVsCBS({
   anexo,
   aliquotaReferencia,
   aliquotaCBSReferencia,
+  anoAnalise,
+  aliquotaCBSAno,
+  aliquotaIBSAno,
 }: CardPisCofinsVsCBSProps) {
+  const ehPleno = anoAnalise === 2033
+  const pct2 = (x: number) => (x * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
   const diferenca     = cbsIVADualMensal - pisCofinsAtualMensal
   const aumentou      = diferenca > 0
   const cbsBrutaMensal = cbsIVADualMensal + creditoInsumosCBSMensal
@@ -2293,8 +2340,10 @@ function CardPisCofinsVsCBS({
         </h3>
         <p className="text-xs text-ink-muted leading-relaxed">
           Comparativo entre o PIS/COFINS embutido no DAS atual{anexo ? ` (Anexo ${anexo})` : ''} e a CBS estimada
-          no IVA Dual pleno. A CBS é não-cumulativa — permite deduzir créditos sobre insumos.
-          Proporção CBS estimada em {((aliquotaCBSReferencia / aliquotaReferencia) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do IVA ({(aliquotaCBSReferencia * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}/{(aliquotaReferencia * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} pp — estimativa, não fixada em lei).
+          no IVA Dual {ehPleno ? 'pleno' : `de ${anoAnalise}`}. A CBS é não-cumulativa — permite deduzir créditos sobre insumos.
+          {ehPleno
+            ? <>Proporção CBS estimada em {((aliquotaCBSReferencia / aliquotaReferencia) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do IVA ({pct2(aliquotaCBSReferencia)}/{pct2(aliquotaReferencia)} pp — estimativa, não fixada em lei).</>
+            : <>Em {anoAnalise} estão em vigor CBS de {pct2(aliquotaCBSAno)}% e IBS de {pct2(aliquotaIBSAno)}% (alíquotas de referência estimadas, não fixadas em lei).</>}
         </p>
       </div>
 
@@ -2382,7 +2431,9 @@ function CardPisCofinsVsCBS({
       </div>
 
       <p className="text-xs text-ink-muted leading-relaxed">
-        A alíquota de CBS estimada usa a proporção de {(aliquotaCBSReferencia * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} pp dentro dos {(aliquotaReferencia * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% do IVA Dual — estimativa, não fixada em lei.
+        {ehPleno
+          ? <>A alíquota de CBS estimada usa a proporção de {pct2(aliquotaCBSReferencia)} pp dentro dos {pct2(aliquotaReferencia)}% do IVA Dual — estimativa, não fixada em lei.</>
+          : <>A alíquota de CBS de {anoAnalise} ({pct2(aliquotaCBSAno)}%) é estimativa, não fixada em lei.</>}
         O crédito de insumos corresponde à CBS proporcional sobre suas compras tributadas, conforme Art. 103 LC 214/2025.
       </p>
     </div>

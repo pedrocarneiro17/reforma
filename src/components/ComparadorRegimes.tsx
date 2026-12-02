@@ -127,8 +127,10 @@ export default function ComparadorRegimes({ dadosBase }: ComparadorRegimesProps)
   const hibrido10 = useMemo(() => {
     if (dadosBase.regime !== 'simples_nacional' || !dadosBase.cenarioHibridoVerdadeiro) return null
     const r = calcularTodosOsCenarios({
-      ...(dadosBase as unknown as DadosEntrada),
+      ...dadosBase.entradaOriginal,
+      anoAnalise: dadosBase.anoAnalise,
       faturamentoMensal: dadosBase.faturamentoMensal * 1.1,
+      aliquotaAtualOverride: null,   // com +10% de receita a alíquota do Simples muda: recalcula pela tabela
       dadosMensais: null,
     })
     return r.cenarioHibridoVerdadeiro

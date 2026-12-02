@@ -269,6 +269,14 @@ Exibe, na seguinte ordem:
 7. **Alertas** — Reajuste de preço, Simples Nacional Híbrido
 8. **Tabela de transição detalhada** — Ano a ano: CBS, IBS e ICMS/ISS em vigor, imposto, alíquota efetiva e preço para manter a margem
 
+### 8.2.1 Consistência entre as telas
+
+Todo número que aparece em mais de um lugar vem do mesmo cálculo:
+- O resultado guarda a **entrada original** (`entradaOriginal`) e o comparador de regimes, a memória de cálculo e o simulador de crescimento recalculam a partir dela. Antes, eles recebiam só os poucos campos que o resultado repetia e perdiam premissas como a **alíquota real informada do Simples** (a carga de hoje do comparador voltava para a estimativa da tabela e destoava da tela principal), a UF e a composição de compras. Um teste confere, em setores com campos próprios, que o comparador reproduz o resultado.
+- No **Simples com o cenário híbrido**, o detalhamento da apuração mostra o híbrido (o mesmo total do card do Cenário 2) e separa, na coluna de hoje, o CBS/IBS embutido no DAS do restante (IRPJ, CSLL, CPP). A comparação com o regime pleno fica no comparador de regimes.
+- O quadro "PIS/COFINS vs CBS" usa a fatia da CBS **do ano analisado** (em 2027 todo o IVA em vigor é CBS).
+- Os textos que falam em "clientes B2B creditam" só aparecem quando a empresa vende para empresas; para pessoa física o híbrido é apresentado como custo sem benefício.
+
 ### 8.3 Comparador de Regimes
 
 Executa os 3 regimes (Simples, Presumido, Real) com os mesmos dados financeiros da empresa e identifica:

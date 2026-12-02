@@ -100,7 +100,10 @@ describe('Carga do ano = ponto da projeção; sem ano = 2033', () => {
     for (const regime of ['simples_nacional', 'lucro_presumido', 'lucro_real']) {
       const a = calc(regime, 'comercio_varejo', 100000)
       const b = calc(regime, 'comercio_varejo', 100000, { anoAnalise: 2033 })
-      assert.deepEqual(a, b, regime)
+      // a entrada guardada difere só por trazer ou não o ano explícito
+      const { entradaOriginal: ea, ...ra } = a, { entradaOriginal: eb, ...rb } = b
+      assert.deepEqual(ra, rb, regime)
+      assert.deepEqual({ ...ea, anoAnalise: 2033 }, eb, regime)
       assert.equal(a.anoAnalise, 2033)
     }
   })
@@ -267,5 +270,60 @@ describe('Comparador, simulador de crescimento e reajuste de preço herdam o ano
         ? ((1 - r.aliquotaAtual) / (1 - p.aliquotaEfetiva) - 1) * 100 : 0
       perto(p.reajustePrecoNecessario, esperado, String(p.ano), 1e-9)
     }
+  })
+})
+
+describe('Consistência entre as telas (relatório da Alessandra: R$ 3.404 vs R$ 3.636, R$ 6.519 vs R$ 6.530)', () => {
+  const simples = (extra = {}) => calc('simples_nacional', 'beleza_estetica', 38431, { insumosMensais: 5535, perfilClientes: 'b2c', aliquotaCBSReferencia: 0.113, anoAnalise: 2027, ...extra })
+
+  it('o comparador usa a alíquota real informada: a carga de hoje do Simples é a mesma do resultado principal', () => {
+    const r = simples({ aliquotaAtualOverride: 0.0886 })
+    assert.equal(r.fonteAliquota, 'real')
+    const sn = eng.calcularTodosOsRegimes(r).find(x => x.regime === 'simples_nacional')
+    perto(sn.impostoAtualMensal, r.impostoAtualMensal, 'carga de hoje no comparador')
+    perto(sn.cargaTotalReformaMensal, r.cargaTotalReformaMensal, 'carga no ano no comparador')
+    perto(sn.cenarioHibridoVerdadeiro.totalMensal, r.cenarioHibridoVerdadeiro.totalMensal, 'híbrido no comparador')
+    // sem a entrada original (comportamento antigo) a carga voltava para a estimativa da tabela
+    const semEntrada = eng.calcularTodosOsRegimes({ ...r, entradaOriginal: undefined }).find(x => x.regime === 'simples_nacional')
+    assert.ok(Math.abs(semEntrada.impostoAtualMensal - r.impostoAtualMensal) > 100, 'o teste enxerga a diferença')
+  })
+
+  it('o comparador e a memória de cálculo recalculam com as mesmas premissas do resultado, em setores com campos próprios', () => {
+    const casos = [
+      ['farmacias_drogarias', { pctMedicamentos: 70 }],
+      ['hoteis_pousadas', { pctReceitaAliquotaCheia: 30, pctInsumosAliquotaZero: 20, pctInsumosReduzidos: 30 }],
+      ['supermercados', { pctCestaZero: 40, pctCestaReduzida: 20 }],
+      ['comercio_varejo', { uf: 'MG', despesasCrediteisAdicionais: 4000, investimentoCapitalMensal: 8000, pctFornecedoresSimples: 40 }],
+    ].filter(([setor]) => setoresMod.SETORES.some(s => s.value === setor))
+    assert.ok(casos.length >= 3)
+    for (const [setor, extra] of casos) {
+      for (const regime of ['lucro_presumido', 'lucro_real']) {
+        for (const ano of [2027, 2033]) {
+          const r = calc(regime, setor, 120000, { insumosMensais: 50000, anoAnalise: ano, ...extra })
+          const mesmo = eng.calcularTodosOsRegimes(r).find(x => x.regime === regime)
+          const msg = `${setor}/${regime}/${ano}`
+          perto(mesmo.impostoAtualMensal, r.impostoAtualMensal, `hoje ${msg}`)
+          perto(mesmo.cargaTotalReformaMensal, r.cargaTotalReformaMensal, `carga ${msg}`)
+          perto(mesmo.impostoIVALiquidoMensal, r.impostoIVALiquidoMensal, `IVA ${msg}`)
+        }
+      }
+    }
+  })
+
+  it('em 2027 toda a alíquota em vigor é CBS: a CBS líquida é o IVA líquido (sem aplicar a fatia da CBS de novo)', () => {
+    const r = calc('lucro_presumido', 'comercio_varejo', 100000, { aliquotaCBSReferencia: 0.113, anoAnalise: 2027 })
+    perto(r.aliquotaIBSAno, 0, '', 1e-12)
+    perto(r.cbsIVADualMensal, r.impostoIVALiquidoMensal, 'CBS líquida = IVA líquido em 2027')
+    // a CBS bruta (débito) é a alíquota da CBS × receita
+    perto(r.impostoIVABrutoMensal, 100000 * 0.113 * (1 - S('comercio_varejo').reducao), 'débito = 11,3% da receita')
+  })
+
+  it('o crédito que o híbrido tira do DAS e a carga de hoje separam o que está dentro do DAS: embutido + demais = DAS de hoje', () => {
+    const r = simples({ aliquotaAtualOverride: 0.0886 })
+    const embutido = (r.cbsSimplesEfetivo + r.ibsSimplesEfetivo) * r.receitaConsumoSimplesMensal
+    assert.ok(embutido > 0 && embutido < r.impostoAtualMensal)
+    // o híbrido de 2027 = DAS que sobra + IVA líquido do ano; seu total é o do card do Cenário 2
+    const h = r.cenarioHibridoVerdadeiro
+    perto(h.totalMensal, h.dasReduzidoMensal + h.ibsCBSLiquidoMensal, 'total do híbrido', 1e-6)
   })
 })

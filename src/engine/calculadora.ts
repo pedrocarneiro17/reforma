@@ -1882,6 +1882,7 @@ export function calcularTodosOsCenarios(dados: DadosEntrada): ResultadoCalculo {
       ? calcularProlabore(sociosAdministradores, regime as 'lucro_presumido' | 'lucro_real')
       : null,
 
+    entradaOriginal: dados,
     aliquotaReferencia: ALIQ_PLENA,
     aliquotaCBSReferencia: ALIQ_CBS_PLENA,
     anoAnalise: ANO,
@@ -2088,6 +2089,18 @@ function calcularSimplesHibrido(
   }
 }
 
+// ─── Entrada original de um resultado ───────────────────────────────────────
+
+/**
+ * Quando o que se passa é um RESULTADO (como faz a tela), recalcula a partir da entrada original dele — com o ano que
+ * ele descreve — e não dos poucos campos que o resultado repete. Sem isso o comparador perdia, por exemplo, a alíquota
+ * real informada do Simples e mostrava outra carga de hoje que a do resultado principal.
+ */
+function entradaDe(d: DadosEntrada): DadosEntrada {
+  const original = (d as Partial<ResultadoCalculo>).entradaOriginal
+  return original ? { ...original, anoAnalise: d.anoAnalise ?? original.anoAnalise } : d
+}
+
 // ─── Comparador de todos os regimes ─────────────────────────────────────────
 
 /**
@@ -2095,9 +2108,10 @@ function calcularSimplesHibrido(
  * com os mesmos dados financeiros, permitindo comparação lado a lado.
  */
 export function calcularTodosOsRegimes(
-  dados: DadosEntrada,
+  dadosOuResultado: DadosEntrada,
   opcoes: { desdobrarFatorR?: boolean } = {},
 ): ResultadoComparativo[] {
+  const dados = entradaDe(dadosOuResultado)
   const LIMITE_SIMPLES_ANUAL = 4_800_000
   const faturamentoAnual = dados.faturamentoMensal * 12
 
@@ -2189,7 +2203,8 @@ export function calcularTodosOsRegimes(
 /**
  * Gera uma curva de impacto tributário para diferentes níveis de faturamento.
  */
-export function calcularCurvaCrescimento(dados: DadosEntrada, percentuais: number[]): PontoCrescimento[] {
+export function calcularCurvaCrescimento(dadosOuResultado: DadosEntrada, percentuais: number[]): PontoCrescimento[] {
+  const dados = entradaDe(dadosOuResultado)
   const LIMITE_SIMPLES_ANUAL = 4_800_000
 
   return percentuais.map(pct => {

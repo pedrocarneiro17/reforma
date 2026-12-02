@@ -342,6 +342,12 @@ export interface ResultadoCalculo {
   creditoPerdidoFornecedorSimples: number
   analiseProlabore: AnaliseProlabore | null
 
+  /**
+   * Os dados exatamente como entraram no cálculo. O comparador de regimes, a memória de cálculo e o simulador de
+   * crescimento recalculam a partir daqui, para usar as mesmas premissas do resultado principal (alíquota real
+   * informada, UF, composição de compras etc.) em vez de só os poucos campos que o resultado repete.
+   */
+  entradaOriginal: DadosEntrada
   /** Alíquota de referência (IBS+CBS) efetivamente usada no cálculo, em fração */
   aliquotaReferencia: number
   /** Parte da CBS dentro dela, em fração */
